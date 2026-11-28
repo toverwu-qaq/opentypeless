@@ -32,6 +32,8 @@ jobs:
       tarball_sha256: ${{ steps.tarball-digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       - name: Verify CI/CD dispatcher identity
         run: ./.github/scripts/verify-cicd-dispatcher.sh
@@ -41,6 +43,7 @@ jobs:
           TAG_NAME: ${{ inputs.tag }}
           OFFICIAL_SHA: ${{ inputs.official_sha }}
           EXPECTED_CICD_SHA: ${{ inputs.expected_cicd_sha }}
+          ALLOW_CICD_AUTOMATION_ONLY_ADVANCE: 'true'
         run: ./.github/scripts/verify-release-source.sh
 
       - name: Install updater signature verifier
@@ -99,12 +102,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       - name: Verify pinned release sources
         env:
           TAG_NAME: ${{ inputs.tag }}
           OFFICIAL_SHA: ${{ inputs.official_sha }}
           EXPECTED_CICD_SHA: ${{ inputs.expected_cicd_sha }}
+          ALLOW_CICD_AUTOMATION_ONLY_ADVANCE: 'true'
         run: ./.github/scripts/verify-release-source.sh
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -340,12 +346,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       - name: Recheck pinned release sources
         env:
           TAG_NAME: ${{ inputs.tag }}
           OFFICIAL_SHA: ${{ inputs.official_sha }}
           EXPECTED_CICD_SHA: ${{ inputs.expected_cicd_sha }}
+          ALLOW_CICD_AUTOMATION_ONLY_ADVANCE: 'true'
         run: ./.github/scripts/verify-release-source.sh
 
       - name: Verify target is still a prerelease

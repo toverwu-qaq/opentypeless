@@ -36,6 +36,7 @@ while IFS= read -r -d '' path; do
       .github/scripts/verify-release-source.sh | \
       .github/workflows/ci.yml | \
       .github/workflows/finalize-release.yml | \
+      .github/workflows/staple-macos-release.yml | \
       docs/release-signing.md) ;;
     *) unexpected_paths+=("$path") ;;
   esac
