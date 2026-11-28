@@ -49,7 +49,19 @@ for asset in "${assets[@]}"; do
   fi
   base64 --decode "$signature_path" > "${signature_path}.minisig"
   minisign -Vm "$asset_path" -x "${signature_path}.minisig" -P "$updater_public_key"
+  ASSET_SIGNATURE="${signature_path}.minisig" RELEASE_VERSION="$version" node --input-type=module <<'NODE'
+import fs from 'node:fs';
+const lines = fs.readFileSync(process.env.ASSET_SIGNATURE, 'utf8').trimEnd().split(/\r?\n/);
+const comment = lines.find(line => line.startsWith('trusted comment: '));
+const versions = (comment ?? '').slice('trusted comment: '.length).split('\t')
+  .filter(field => field.startsWith('version:')).map(field => field.slice(8));
+if (versions.length !== 1 || versions[0] !== process.env.RELEASE_VERSION) {
+  throw new Error('Verified updater signature does not bind the release version');
+}
+NODE
 done
+
+node scripts/validate-updater-manifest.mjs "$work_dir/latest.json" "$version"
 
 declare -A platform_assets=(
   [darwin-aarch64]="OpenTypeless_universal.app.tar.gz"

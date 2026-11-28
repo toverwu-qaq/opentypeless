@@ -69,7 +69,7 @@ foreach ($file in @($msi, $nsis)) {
 function New-UpdaterSignature {
   param([Parameter(Mandatory = $true)][System.IO.FileInfo]$File)
 
-  & npx tauri signer sign "$($File.FullName)" | Out-Host
+  & npx tauri signer sign --app-version "$version" "$($File.FullName)" | Out-Host
   if ($LASTEXITCODE -ne 0) {
     throw "Failed to generate updater signature for $($File.Name)."
   }
@@ -156,6 +156,11 @@ $manifest = [ordered]@{
 }
 
 $manifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $latestJsonPath -Encoding utf8
+
+& node scripts/validate-updater-manifest.mjs "$latestJsonPath" "$version"
+if ($LASTEXITCODE -ne 0) {
+  throw 'Updater manifest preflight failed before release upload.'
+}
 
 $provenancePath = Join-Path (Get-Location) 'OpenTypeless-provenance-windows-x86_64.json'
 & node .github/scripts/create-release-provenance.mjs `
