@@ -259,7 +259,7 @@ jobs:
             COPYFILE_DISABLE=1 tar -czf "$WORK_DIR/$TARBALL_NAME" OpenTypeless.app
           )
 
-          npm run -s tauri -- signer sign "$WORK_DIR/$TARBALL_NAME"
+          npm run -s tauri -- signer sign --app-version "$VERSION" "$WORK_DIR/$TARBALL_NAME"
           if [ ! -f "$WORK_DIR/$TARBALL_SIG_NAME" ] || [ -L "$WORK_DIR/$TARBALL_SIG_NAME" ] || [ ! -s "$WORK_DIR/$TARBALL_SIG_NAME" ]; then
             echo "::error::Tauri did not create the updater signature."
             exit 1
