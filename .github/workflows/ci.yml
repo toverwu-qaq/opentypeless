@@ -79,14 +79,17 @@ jobs:
           node-version: 24
           cache: 'npm'
 
-      - run: npm ci
+      - run: npm ci --engine-strict --ignore-scripts
       - run: npx tsc --noEmit
       - run: npx eslint src/
       - run: npx prettier --check src/
       - run: npx vitest run
+      - run: npm run test:release-version
+      - run: npm run test:windows-release-artifacts
       - run: node --test --test-concurrency=1 scripts/__tests__/*.test.mjs
       - run: node --test scripts/__tests__/glib-backport.test.mjs
       - run: node scripts/verify-glib-backport.mjs
+      - run: npm run build
 
   check-rust:
     strategy:
@@ -115,7 +118,7 @@ jobs:
           node-version: 24
           cache: 'npm'
 
-      - run: npm ci
+      - run: npm ci --engine-strict --ignore-scripts
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -153,7 +156,7 @@ jobs:
         if: matrix.platform_group == 'linux'
         run: cargo test --locked --release --test glib_variant_iteration --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml
 
-  audit:
+  audit-frontend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -165,6 +168,10 @@ jobs:
 
       - run: npm audit --audit-level=high
 
+  audit-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Install cargo-audit

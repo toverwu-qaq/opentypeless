@@ -30,25 +30,18 @@ if (-not (Test-Path -LiteralPath $artifactDir)) {
   throw "Windows artifact directory was not found: $artifactDir"
 }
 
-$version = $tagName.TrimStart('v')
-$windowsFiles = Get-ChildItem -Path $artifactDir -Recurse -File | Where-Object { $_.Extension -in '.exe', '.msi' }
-$msi = $windowsFiles | Where-Object { $_.Name -like '*_x64_en-US.msi' } | Select-Object -First 1
-$nsis = $windowsFiles | Where-Object { $_.Name -like '*_x64-setup.exe' } | Select-Object -First 1
-
-if (-not $msi) {
-  $msi = $windowsFiles | Where-Object { $_.Extension -eq '.msi' } | Select-Object -First 1
+$version = (& node scripts/validate-release-version.mjs "$tagName") -join "`n"
+if ($LASTEXITCODE -ne 0) {
+  throw 'Release version preflight failed before signing.'
 }
-if (-not $nsis) {
-  $nsis = $windowsFiles | Where-Object { $_.Extension -eq '.exe' } | Select-Object -First 1
+$version = $version.Trim()
+$selectionJson = (& node scripts/select-windows-release-artifacts.mjs "$artifactDir" "$version") -join "`n"
+if ($LASTEXITCODE -ne 0) {
+  throw 'Windows installer selection failed before signing.'
 }
-if (-not $msi -or -not $nsis) {
-  throw 'Both signed MSI and NSIS installers are required.'
-}
-$expectedMsiName = "OpenTypeless_${version}_x64_en-US.msi"
-$expectedNsisName = "OpenTypeless_${version}_x64-setup.exe"
-if ($windowsFiles.Count -ne 2 -or $msi.Name -cne $expectedMsiName -or $nsis.Name -cne $expectedNsisName) {
-  throw "Expected exactly $expectedMsiName and $expectedNsisName."
-}
+$selection = $selectionJson | ConvertFrom-Json
+$msi = Get-Item -LiteralPath $selection.msi
+$nsis = Get-Item -LiteralPath $selection.nsis
 
 $normalizedExpectedThumbprint = $expectedSignerThumbprint -replace '\s', ''
 foreach ($file in @($msi, $nsis)) {
@@ -105,7 +98,11 @@ if ($releaseJson.tag_name -ne $tagName -or $releaseJson.draft -or -not $releaseJ
   throw "Release $tagName must exist as a non-draft prerelease before Windows assets are published."
 }
 
-$manifestAsset = $releaseJson.assets | Where-Object { $_.name -eq 'latest.json' } | Select-Object -First 1
+$manifestAssets = @($releaseJson.assets | Where-Object { $_.name -eq 'latest.json' })
+if ($manifestAssets.Count -gt 1) {
+  throw 'Release contains ambiguous latest.json assets.'
+}
+$manifestAsset = if ($manifestAssets.Count -eq 1) { $manifestAssets[0] } else { $null }
 if (-not $manifestAsset) {
   throw "Release $tagName does not contain latest.json. Publish macOS and Linux first."
 }
