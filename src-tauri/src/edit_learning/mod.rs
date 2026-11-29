@@ -361,10 +361,10 @@ mod setting_tests {
             .next()
             .unwrap();
         let practice = include_str!("../practice.rs")
-            .split("pub fn start(app: tauri::AppHandle)")
+            .split("pub fn start_with_options(")
             .nth(1)
             .unwrap()
-            .split("tauri::async_runtime::spawn")
+            .split("let task_session =")
             .next()
             .unwrap();
         for source in [ask, practice] {
@@ -535,7 +535,6 @@ fn publish_auto_added_if_current<R: tauri::Runtime>(
     });
 }
 
-/// Stops any running tracker; a new dictation supersedes the previous one (Typeless `stopTrack`).
 pub fn cancel(app: &tauri::AppHandle) {
     use tauri::Manager;
     if let Some(state) = app.try_state::<EditLearningState>() {
@@ -621,7 +620,6 @@ fn run_tracker(
 
     use analysis::{evaluate_edit, EditSession, PollOutcome};
 
-    // Typeless waits 200 ms for the insertion to settle before reading the field.
     const SETTLE_DELAY: Duration = Duration::from_millis(200);
     const POLL_INTERVAL: Duration = Duration::from_millis(500);
 

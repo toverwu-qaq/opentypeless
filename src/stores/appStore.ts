@@ -98,7 +98,6 @@ export interface HotkeyConfig {
   editSelection: ShortcutBinding | null
   switchScene: ShortcutBinding | null
   openApp: ShortcutBinding | null
-  /** Re-inserts the newest transcript (Typeless "Paste last transcript"). */
   pasteLast: ShortcutBinding | null
   dictationMode: HotkeyMode
 }
@@ -290,6 +289,8 @@ export interface RecordingDeadlineSnapshot {
 }
 
 interface AppState {
+  capsulePracticeSession: string | null
+  setCapsulePracticeSession: (session: string | null) => void
   // Pipeline
   pipelineState: PipelineState
   setPipelineState: (state: PipelineState) => void
@@ -425,7 +426,6 @@ function defaultAskHotkey(): string {
   return 'Ctrl+.'
 }
 
-/** Typeless default: Ctrl+Cmd+V on macOS, Ctrl+Shift+V elsewhere. */
 function defaultPasteLastHotkey(): string {
   return isMacPlatform() ? 'Ctrl+Command+V' : 'Ctrl+Shift+V'
 }
@@ -932,6 +932,8 @@ const defaultConfig: AppConfig = {
 }
 
 export const useAppStore = create<AppState>((set) => ({
+  capsulePracticeSession: null,
+  setCapsulePracticeSession: (capsulePracticeSession) => set({ capsulePracticeSession }),
   pipelineState: 'idle',
   setPipelineState: (pipelineState) => set({ pipelineState }),
   activeVoiceMode: null,

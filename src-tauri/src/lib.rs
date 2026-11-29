@@ -498,7 +498,6 @@ async fn show_ask_window(
     commands::ask::start_ask_flow(app, state, config_state, token_store, client).await
 }
 
-/// The answer card is 744 px wide inside an 800 px transparent window (Typeless layout).
 const ASK_WINDOW_WIDTH: f64 = 800.0;
 const ASK_WINDOW_MAX_HEIGHT: f64 = 800.0;
 const ASK_WINDOW_MIN_HEIGHT: f64 = 200.0;
@@ -2426,6 +2425,8 @@ pub fn run() {
             commands::practice::stop_practice,
             commands::practice::cancel_practice,
             commands::practice::get_practice,
+            commands::practice::get_capsule_practice,
+            commands::practice::control_capsule_practice,
             practice_shortcut::register_practice_shortcut,
             practice_shortcut::unregister_practice_shortcut,
             commands::backup::restore_backup_data,

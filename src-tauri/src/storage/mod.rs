@@ -134,7 +134,7 @@ pub const DEFAULT_HISTORY_MAX_ENTRIES: u32 = 5000;
 pub const MAX_BACKUP_DICTIONARY_ENTRIES: usize = 10_000;
 pub const MAX_BACKUP_CORRECTION_RULES: usize = 10_000;
 pub const MAX_HISTORY_RETENTION_DAYS: u32 = 3650;
-/// History rows that kept a recording but never produced inserted text (Typeless `dismissed`,
+/// History rows that kept a recording but never produced inserted text (`dismissed`,
 /// empty and `error` items). They are excluded from stats and Paste last transcript.
 pub const HISTORY_STATUS_DISMISSED: &str = "dismissed";
 pub const HISTORY_STATUS_SILENT: &str = "silent";
@@ -337,7 +337,6 @@ pub struct HotkeyConfig {
     pub edit_selection: Option<ShortcutBinding>,
     pub switch_scene: Option<ShortcutBinding>,
     pub open_app: Option<ShortcutBinding>,
-    /// Re-inserts the most recent transcript (Typeless "Paste last transcript").
     pub paste_last: Option<ShortcutBinding>,
     pub dictation_mode: String,
 }
@@ -593,10 +592,8 @@ pub struct AppConfig {
     pub interaction_sounds: bool,
     /// Mute the system output while recording so playback doesn't bleed into the mic.
     pub mute_background_audio: bool,
-    /// macOS: keep the app icon in the Dock (Typeless `enableShowAppInDock`, default on).
     pub show_in_dock: bool,
     pub save_recording_audio: bool,
-    /// macOS: learn names the user corrects right after dictating (Typeless auto-added words).
     pub auto_learn_dictionary: bool,
 }
 
@@ -672,6 +669,25 @@ mod copy_only_default_tests {
     use super::*;
 
     #[test]
+    fn fresh_install_uses_minimal_cleanup_and_direct_input_without_migrating_existing_choices() {
+        let fresh = AppConfig::new_install_default();
+        assert_eq!(fresh.polish_style, "minimal");
+        assert_eq!(fresh.output_mode, "keyboard");
+        assert_eq!(fresh.insertion_strategy, "auto");
+        assert!(!fresh.personalization.enabled);
+        let saved = AppConfig::from_stored_value(serde_json::json!({
+            "polish_style": "clean",
+            "output_mode": "clipboard",
+            "insertion_strategy": "clipboardCopyOnly",
+            "personalization": { "enabled": true, "detail": "clean", "rules": "Keep names." }
+        }))
+        .unwrap();
+        assert_eq!(saved.polish_style, "clean");
+        assert_eq!(saved.insertion_strategy, "clipboardCopyOnly");
+        assert_eq!(saved.personalization.rules, "Keep names.");
+    }
+
+    #[test]
     fn new_config_defaults_to_copy_without_overwriting_explicit_strategy() {
         let config = AppConfig::default();
         assert_eq!(config.output_mode, "clipboard");
@@ -692,6 +708,9 @@ impl AppConfig {
         let mut config = Self {
             capsule_auto_hide: true,
             mute_background_audio: true,
+            polish_style: "minimal".into(),
+            output_mode: "keyboard".into(),
+            insertion_strategy: "auto".into(),
             ..Self::default()
         };
         // New installs get tap-to-talk with long-press guidance; existing users keep their mode.
@@ -985,7 +1004,6 @@ fn default_ask_hotkey() -> &'static str {
     }
 }
 
-/// Typeless default: Ctrl+Cmd+V on macOS, LeftCtrl+RightShift+V elsewhere.
 fn default_paste_last_hotkey() -> &'static str {
     #[cfg(target_os = "macos")]
     {
@@ -3998,7 +4016,7 @@ impl HistoryStore {
         Ok(())
     }
 
-    /// Typeless replaces a recovered row's text after a successful retry, so it becomes an ordinary
+    /// Replaces a recovered row's text after a successful retry, so it becomes an ordinary
     /// transcript. Only recording-only rows are updated; finished transcripts are never rewritten.
     pub async fn complete_recovered(&self, id: i64, text: &str) -> Result<bool> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
@@ -14352,7 +14370,7 @@ mod tests {
     }
 
     #[test]
-    fn recording_only_statuses_match_typeless_item_states() {
+    fn recording_only_statuses_match_history_item_states() {
         assert!(is_recording_only_status(Some("dismissed")));
         assert!(is_recording_only_status(Some("silent")));
         assert!(is_recording_only_status(Some("recognition_failed")));

@@ -422,7 +422,7 @@ describe('Settings tab 切换', () => {
     },
   )
 
-  it('lays out Settings in the Typeless order', () => {
+  it('lays out Settings in the expected order', () => {
     renderSettings()
 
     const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
@@ -943,7 +943,8 @@ describe('Settings tab 切换', () => {
     renderSettings()
     clickSidebarItem('settings.aiPolish')
     // LLM pane 也含 provider，但还含 enableAiPolish toggle
-    expect(screen.getByText('settings.enableAiPolish')).toBeDefined()
+    expect(screen.queryByText('settings.enableAiPolish')).toBeNull()
+    expect(screen.getAllByText('settings.provider').length).toBeGreaterThan(0)
     expect(screen.queryByText('settings.askAnything')).toBeNull()
   })
 
