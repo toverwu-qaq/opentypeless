@@ -68,7 +68,7 @@ jobs:
         run: |
           case "$PLATFORM" in
             macos)
-              matrix='{"include":[{"platform":"macos-latest","platform_group":"macos","rust_targets":"aarch64-apple-darwin,x86_64-apple-darwin","args":"--target universal-apple-darwin","timeout_minutes":60}]}'
+              matrix='{"include":[{"platform":"macos-15-intel","platform_group":"macos","rust_targets":"aarch64-apple-darwin,x86_64-apple-darwin","args":"--target universal-apple-darwin","timeout_minutes":60}]}'
               ;;
             linux)
               matrix='{"include":[{"platform":"ubuntu-22.04","platform_group":"linux","rust_targets":"x86_64-unknown-linux-gnu","args":"","linux_arch":"x86_64","timeout_minutes":45},{"platform":"ubuntu-22.04-arm","platform_group":"linux","rust_targets":"aarch64-unknown-linux-gnu","args":"--target aarch64-unknown-linux-gnu","linux_arch":"aarch64","timeout_minutes":60}]}'
