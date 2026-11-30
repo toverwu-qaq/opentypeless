@@ -56,9 +56,13 @@ fn apply_gtk_input_shape(window: &impl gtk::prelude::IsA<gtk::Widget>, ignore: b
     let Some(native_window) = window.window() else {
         return false;
     };
-    let region = ignore
-        .then(|| gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(0, 0, 1, 1)));
-    native_window.input_shape_combine_region(region.as_ref(), 0, 0);
+    if ignore {
+        let region =
+            gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(0, 0, 1, 1));
+        native_window.input_shape_combine_region(&region, 0, 0);
+    } else {
+        window.input_shape_combine_region(None);
+    }
     true
 }
 
