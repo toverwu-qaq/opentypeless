@@ -384,6 +384,20 @@ fn mark_capture_failed(status: &CaptureStatus, volume: &Mutex<f32>, message: Str
     *volume.lock().unwrap_or_else(|error| error.into_inner()) = 0.0;
 }
 
+fn handle_input_stream_error(
+    status: &CaptureStatus,
+    volume: &Mutex<f32>,
+    error: cpal::Error,
+    wasapi: bool,
+) {
+    if wasapi && error.kind() == cpal::ErrorKind::Xrun {
+        tracing::debug!("WASAPI input reported a recoverable buffer discontinuity");
+        return;
+    }
+    mark_capture_failed(status, volume, error.to_string());
+    tracing::error!(kind = ?error.kind(), "Audio capture error: {error}");
+}
+
 fn normalized_rms(data: &[f32]) -> f32 {
     if data.is_empty() {
         return 0.0;
@@ -539,8 +553,12 @@ where
             process_input_samples(&samples, &context);
         },
         move |error| {
-            mark_capture_failed(&failure_status, &failure_volume, error.to_string());
-            tracing::error!("Audio capture error: {}", error);
+            handle_input_stream_error(
+                &failure_status,
+                &failure_volume,
+                error,
+                cfg!(target_os = "windows"),
+            );
         },
         None,
     )
@@ -761,6 +779,28 @@ mod tests {
         assert_eq!(meter.fresh_level(), None);
         *meter.last_input.lock().unwrap() = Some(std::time::Instant::now());
         assert_eq!(meter.fresh_level(), Some(0.5));
+    }
+
+    #[test]
+    fn wasapi_discontinuity_does_not_stop_capture_but_invalidation_does() {
+        let status = CaptureStatus::new();
+        *status.state.lock().unwrap() = CaptureState::Recording;
+        let volume = Mutex::new(0.5);
+
+        handle_input_stream_error(&status, &volume, cpal::ErrorKind::Xrun.into(), true);
+        assert!(status.error().is_none());
+        assert!(*status.state.lock().unwrap() == CaptureState::Recording);
+        assert_eq!(*volume.lock().unwrap(), 0.5);
+
+        handle_input_stream_error(
+            &status,
+            &volume,
+            cpal::ErrorKind::StreamInvalidated.into(),
+            true,
+        );
+        assert!(status.error().is_some());
+        assert!(*status.state.lock().unwrap() == CaptureState::Idle);
+        assert_eq!(*volume.lock().unwrap(), 0.0);
     }
 
     #[test]

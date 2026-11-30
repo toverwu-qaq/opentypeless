@@ -38,7 +38,7 @@ jobs:
       - name: Run Windows tests
         run: cargo test --locked --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml
       - name: Build unsigned internal installer
-        run: npx tauri build --debug --target x86_64-pc-windows-msvc --bundles nsis --no-sign --ci --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+        run: npx tauri build --debug --target x86_64-pc-windows-msvc --bundles nsis --no-sign --ci --config src-tauri/tauri.issue172.conf.json -- --locked
       - name: Collect package and checksums
         shell: pwsh
         run: |

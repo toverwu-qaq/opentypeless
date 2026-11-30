@@ -1,0 +1,14 @@
+{
+  "productName": "OpenTypeless Issue 172 Review",
+  "identifier": "com.opentypeless.issue172review",
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": []
+      }
+    }
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false
+  }
+}
