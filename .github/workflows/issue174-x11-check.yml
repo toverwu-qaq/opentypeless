@@ -1,0 +1,58 @@
+name: Issue 174 Linux X11 check
+
+on:
+  push:
+    branches: [test/linux-issue-174]
+
+permissions:
+  contents: read
+
+jobs:
+  x11:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux and X11 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev xvfb xauth dbus-x11 xdotool
+      - run: npm ci --engine-strict --ignore-scripts
+      - run: npm test -- src/hooks/__tests__/useCapsuleClickThrough.test.tsx
+      - run: npx tauri build --debug --no-bundle --ci -- --locked
+      - name: Cold-start with a clean profile on X11
+        shell: bash
+        run: |
+          xvfb-run -a dbus-run-session -- bash -euo pipefail <<'BASH'
+          profile=$(mktemp -d)
+          export XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state"
+          export GDK_BACKEND=x11 XDG_SESSION_TYPE=x11
+          mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
+          log="$RUNNER_TEMP/issue174-x11-startup.log"
+          src-tauri/target/debug/opentypeless >"$log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; cat "$log"' EXIT
+          for attempt in {1..80}; do
+            kill -0 "$app_pid"
+            if xdotool search --onlyvisible --name '^OpenTypeless$' >/dev/null 2>&1; then
+              sleep 3
+              kill -0 "$app_pid"
+              echo 'OpenTypeless opened a visible window and stayed running on X11.'
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo 'OpenTypeless did not show its main window.'
+          exit 1
+          BASH
+      - name: Exercise the input shape on an unrealized and a realized GTK window
+        run: |
+          xvfb-run -a env GDK_BACKEND=x11 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib commands::misc::capsule_input_shape_waits_for_realization -- --ignored --exact
