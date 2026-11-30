@@ -1,0 +1,53 @@
+name: Smoke-test v1.1.93 Linux installer
+
+on:
+  push:
+    branches: [test/release-v1.1.93-linux-smoke]
+
+permissions:
+  contents: read
+
+jobs:
+  deb-x11:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Download and verify the official x64 package
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          base=https://github.com/tover0314-w/opentypeless/releases/download/v1.1.93
+          curl -fsSLO "$base/OpenTypeless_1.1.93_amd64.deb"
+          curl -fsSLO "$base/SHA256SUMS-linux-x86_64.txt"
+          sha256sum --check --ignore-missing SHA256SUMS-linux-x86_64.txt
+          test "$(dpkg-deb -f OpenTypeless_1.1.93_amd64.deb Version)" = 1.1.93
+      - name: Install the package and X11 test tools
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "$RUNNER_TEMP/OpenTypeless_1.1.93_amd64.deb" xvfb xauth dbus-x11 xdotool
+      - name: Cold-start the installed app with a clean X11 profile
+        shell: bash
+        run: |
+          xvfb-run -a dbus-run-session -- bash -euo pipefail <<'BASH'
+          profile=$(mktemp -d)
+          export XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state"
+          export GDK_BACKEND=x11 XDG_SESSION_TYPE=x11
+          mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
+          log="$RUNNER_TEMP/opentypeless-installed-startup.log"
+          opentypeless >"$log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; cat "$log"' EXIT
+          for attempt in {1..80}; do
+            kill -0 "$app_pid"
+            if xdotool search --onlyvisible --name '^OpenTypeless$' >/dev/null 2>&1; then
+              sleep 3
+              kill -0 "$app_pid"
+              echo 'The installed v1.1.93 Debian package successfully opened on X11.'
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo 'The installed package did not show its main window.'
+          exit 1
+          BASH
