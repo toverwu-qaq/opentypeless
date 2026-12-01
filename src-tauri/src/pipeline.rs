@@ -3873,6 +3873,7 @@ impl PipelineHandle {
             polish_context.override_id = None;
         }
         let req = PolishRequest {
+            preferred_language: config.ui_language.clone(),
             language_variants: config.language_variants.clone(),
             raw_text: provider_text.to_string(),
             context: polish_context,

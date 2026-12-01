@@ -4,6 +4,7 @@ import { MicrophoneSelect } from '../MicrophoneSelect'
 import { useAppStore } from '../../../stores/appStore'
 import {
   getMicrophonePreviewLevel,
+  listMicrophones,
   startMicrophonePreview,
   stopMicrophonePreview,
 } from '../../../lib/tauri'
@@ -21,8 +22,8 @@ vi.mock('../../../lib/tauri', () => ({
   stopMicrophonePreview: vi.fn().mockResolvedValue(undefined),
 }))
 
-afterEach(() => {
-  cleanup()
+afterEach(async () => {
+  await act(async () => cleanup())
   vi.clearAllMocks()
   useAppStore.setState(useAppStore.getInitialState())
   window.location.hash = ''
@@ -64,7 +65,91 @@ describe('microphone dialog', () => {
     expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '80')
     expect(stopMicrophonePreview).toHaveBeenCalledWith(41)
     fireEvent.click(screen.getByRole('button', { name: 'microphoneDialog.cancel' }))
-    expect(stopMicrophonePreview).toHaveBeenCalledWith(42)
+    await waitFor(() => expect(stopMicrophonePreview).toHaveBeenCalledWith(42))
+  })
+
+  it('refreshes a selected microphone without reopening its healthy preview', async () => {
+    useAppStore.setState((state) => ({
+      config: { ...state.config, microphone_device: 'USB mic' },
+    }))
+    render(<MicrophoneSelect />)
+    fireEvent.click(screen.getByRole('button', { name: 'settings.microphone' }))
+    await waitFor(() => expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '50'))
+
+    const refresh = screen.getByRole('button', { name: 'settings.micRefresh' })
+    fireEvent.click(refresh)
+    await waitFor(() => expect(refresh).toBeEnabled())
+
+    expect(listMicrophones).toHaveBeenCalledTimes(2)
+    expect(startMicrophonePreview).toHaveBeenCalledExactlyOnceWith('USB mic')
+    expect(stopMicrophonePreview).not.toHaveBeenCalled()
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '50')
+  })
+
+  it('reopens an automatic preview when refresh finds a different system default', async () => {
+    vi.mocked(startMicrophonePreview).mockResolvedValueOnce(41).mockResolvedValueOnce(42)
+    render(<MicrophoneSelect />)
+    fireEvent.click(screen.getByRole('button', { name: 'settings.microphone' }))
+    await waitFor(() => expect(getMicrophonePreviewLevel).toHaveBeenCalledWith(41))
+
+    vi.mocked(listMicrophones).mockResolvedValueOnce([
+      { name: 'Built-in mic', isDefault: false, connection: 'builtIn' },
+      { name: 'USB mic', isDefault: true, connection: 'usb' },
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'settings.micRefresh' }))
+
+    await waitFor(() => expect(getMicrophonePreviewLevel).toHaveBeenCalledWith(42))
+    expect(stopMicrophonePreview).toHaveBeenCalledWith(41)
+    expect(startMicrophonePreview).toHaveBeenLastCalledWith('')
+  })
+
+  it('keeps an expired preview stopped until refresh is clicked', async () => {
+    vi.mocked(startMicrophonePreview).mockResolvedValueOnce(41).mockResolvedValueOnce(42)
+    vi.mocked(getMicrophonePreviewLevel)
+      .mockResolvedValueOnce(0.6)
+      .mockRejectedValueOnce('microphone_preview_expired')
+    render(<MicrophoneSelect />)
+    fireEvent.click(screen.getByRole('button', { name: 'settings.microphone' }))
+
+    await screen.findByText('microphoneDialog.previewExpired')
+    expect(screen.queryByText('microphoneDialog.previewError')).not.toBeInTheDocument()
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '0')
+    expect(stopMicrophonePreview).not.toHaveBeenCalled()
+
+    act(() => useAppStore.setState({ pipelineState: 'recording' }))
+    act(() => useAppStore.setState({ pipelineState: 'idle' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'USB mic' }))
+    expect(screen.getByText('microphoneDialog.previewExpired')).toBeInTheDocument()
+    expect(startMicrophonePreview).toHaveBeenCalledOnce()
+    expect(getMicrophonePreviewLevel).toHaveBeenCalledTimes(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.micRefresh' }))
+    await waitFor(() => expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '50'))
+    expect(startMicrophonePreview).toHaveBeenNthCalledWith(2, 'USB mic')
+    expect(getMicrophonePreviewLevel).toHaveBeenCalledWith(42)
+    expect(screen.queryByText('microphoneDialog.previewExpired')).not.toBeInTheDocument()
+  })
+
+  it('waits for an old session to stop before retrying a failed preview', async () => {
+    let finishStop!: () => void
+    vi.mocked(startMicrophonePreview).mockResolvedValueOnce(41).mockResolvedValueOnce(42)
+    vi.mocked(getMicrophonePreviewLevel).mockRejectedValueOnce(new Error('Device disconnected'))
+    vi.mocked(stopMicrophonePreview).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishStop = resolve
+        }),
+    )
+    render(<MicrophoneSelect />)
+    fireEvent.click(screen.getByRole('button', { name: 'settings.microphone' }))
+    await screen.findByText('microphoneDialog.previewError')
+    fireEvent.click(screen.getByRole('button', { name: 'settings.micRefresh' }))
+    expect(stopMicrophonePreview).toHaveBeenCalledWith(41)
+    expect(startMicrophonePreview).toHaveBeenCalledOnce()
+
+    await act(async () => finishStop())
+    await waitFor(() => expect(getMicrophonePreviewLevel).toHaveBeenCalledWith(42))
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '50')
   })
 
   it('moves the draft and focus with arrow keys without saving the device', async () => {
@@ -88,11 +173,12 @@ describe('microphone dialog', () => {
   })
 
   it('stops the preview and clears its meter when polling fails', async () => {
-    vi.mocked(getMicrophonePreviewLevel).mockRejectedValueOnce(new Error('Device disconnected'))
+    vi.mocked(getMicrophonePreviewLevel).mockRejectedValueOnce('microphone_preview_stopped')
     render(<MicrophoneSelect />)
     fireEvent.click(screen.getByRole('button', { name: 'settings.microphone' }))
     await waitFor(() => {
       expect(screen.getByText('microphoneDialog.previewError')).toBeInTheDocument()
+      expect(screen.queryByText('microphoneDialog.previewExpired')).not.toBeInTheDocument()
       expect(stopMicrophonePreview).toHaveBeenCalledWith(1)
       expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '0')
     })
