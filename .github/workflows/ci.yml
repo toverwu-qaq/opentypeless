@@ -99,7 +99,7 @@ jobs:
           - platform: windows-latest
             platform_group: windows
             target: x86_64-pc-windows-msvc
-          - platform: macos-latest
+          - platform: macos-15
             platform_group: macos
             target: aarch64-apple-darwin
           - platform: ubuntu-latest
