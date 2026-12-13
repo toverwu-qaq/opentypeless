@@ -7,6 +7,68 @@ on:
     branches: [main]
 
 jobs:
+  check-release-automation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Check release shell scripts
+        run: |
+          for script in .github/scripts/*.sh; do
+            bash -n "$script"
+          done
+          for script in .github/scripts/*.mjs; do
+            node --check "$script"
+          done
+
+      - name: Test release provenance guards
+        run: ./.github/scripts/test-release-provenance.sh
+
+      - name: Test release finalization guards
+        run: ./.github/scripts/test-release-finalization-guards.sh
+
+      - name: Test CI/CD and Release account separation
+        run: ./.github/scripts/test-release-account-separation.sh
+
+      - name: Test RPM verifier with a published signed package
+        env:
+          RPM_X86_64_SHA256: b92fcd554f60543544db26256d7d15317ea8dd60c71ffed37c797c2caba4d036
+          RPM_AARCH64_SHA256: 06740462213fa1c3852ad0343863a31e5d167a943797aa9ecb76c5462d08237c
+          KEY_SHA256: 6b7c69cf0c711768f457dc4bf40b9dcce0c6f59f0896f55ec826e5fd684f812f
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+          work_dir="$(mktemp -d "$RUNNER_TEMP/opentypeless-rpm-test.XXXXXX")"
+          rpm_x86_64="$work_dir/OpenTypeless-1.1.59-1.x86_64.rpm"
+          rpm_aarch64="$work_dir/OpenTypeless-1.1.59-1.aarch64.rpm"
+          key_path="$work_dir/OpenTypeless-Linux-x86_64-GPG-KEY.asc"
+          curl --fail --location --retry 3 \
+            --output "$rpm_x86_64" \
+            https://github.com/tover0314-w/opentypeless/releases/download/v1.1.59/OpenTypeless-1.1.59-1.x86_64.rpm
+          curl --fail --location --retry 3 \
+            --output "$rpm_aarch64" \
+            https://github.com/tover0314-w/opentypeless/releases/download/v1.1.59/OpenTypeless-1.1.59-1.aarch64.rpm
+          curl --fail --location --retry 3 \
+            --output "$key_path" \
+            https://github.com/tover0314-w/opentypeless/releases/download/v1.1.59/OpenTypeless-Linux-x86_64-GPG-KEY.asc
+          printf '%s  %s\n' "$RPM_X86_64_SHA256" "$rpm_x86_64" | sha256sum --check --strict
+          printf '%s  %s\n' "$RPM_AARCH64_SHA256" "$rpm_aarch64" | sha256sum --check --strict
+          printf '%s  %s\n' "$KEY_SHA256" "$key_path" | sha256sum --check --strict
+          ./.github/scripts/verify-rpm-signatures.sh "$key_path" "$rpm_x86_64" "$rpm_aarch64"
+
+      - name: Check release workflows
+        env:
+          ACTIONLINT_VERSION: '1.7.12'
+          ACTIONLINT_SHA256: '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8'
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --location --retry 3 \
+            --output "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
+
   check-frontend:
     runs-on: ubuntu-latest
     steps:
@@ -14,7 +76,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '24'
+          node-version: 24
           cache: 'npm'
 
       - run: npm ci --engine-strict --ignore-scripts
@@ -24,11 +86,10 @@ jobs:
       - run: npx vitest run
       - run: npm run test:release-version
       - run: npm run test:windows-release-artifacts
-      - run: node --test scripts/__tests__/validate-updater-manifest.test.mjs
+      - run: node --test --test-concurrency=1 scripts/__tests__/*.test.mjs
       - run: node --test scripts/__tests__/glib-backport.test.mjs
       - run: node scripts/verify-glib-backport.mjs
       - run: node scripts/verify-tauri-runtime-backport.mjs
-      - run: node --test scripts/__tests__/font-provenance.test.mjs
       - run: npm run build
 
   check-rust:
@@ -39,9 +100,9 @@ jobs:
           - platform: windows-latest
             platform_group: windows
             target: x86_64-pc-windows-msvc
-          - platform: macos-latest
+          - platform: macos-15-intel
             platform_group: macos
-            target: aarch64-apple-darwin
+            target: x86_64-apple-darwin
           - platform: ubuntu-latest
             platform_group: linux
             target: x86_64-unknown-linux-gnu
@@ -55,7 +116,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '24'
+          node-version: 24
           cache: 'npm'
 
       - run: npm ci --engine-strict --ignore-scripts
@@ -104,7 +165,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '24'
+          node-version: 24
           cache: 'npm'
 
       - run: npm audit --audit-level=high
@@ -112,8 +173,7 @@ jobs:
   audit-rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Install cargo-audit

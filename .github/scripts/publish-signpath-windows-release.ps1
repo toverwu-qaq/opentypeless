@@ -2,7 +2,11 @@ $ErrorActionPreference = 'Stop'
 
 $tagName = $env:TAG_NAME
 $releaseRepo = $env:RELEASE_REPO
-$signedDir = Join-Path (Get-Location) 'signpath-signed'
+$officialSha = $env:OFFICIAL_SHA
+$expectedCicdSha = $env:EXPECTED_CICD_SHA
+$expectedSignerThumbprint = $env:WINDOWS_EXPECTED_SIGNER_THUMBPRINT
+$releaseMode = $env:WINDOWS_RELEASE_MODE
+$artifactDir = Join-Path (Get-Location) $env:WINDOWS_ARTIFACT_DIR
 
 if ([string]::IsNullOrWhiteSpace($tagName)) {
   throw 'TAG_NAME is required.'
@@ -10,8 +14,20 @@ if ([string]::IsNullOrWhiteSpace($tagName)) {
 if ([string]::IsNullOrWhiteSpace($releaseRepo)) {
   throw 'RELEASE_REPO is required.'
 }
-if (-not (Test-Path -LiteralPath $signedDir)) {
-  throw "Signed artifact directory was not found: $signedDir"
+if ($releaseMode -notin 'signpath', 'unsigned') {
+  throw 'WINDOWS_RELEASE_MODE must be signpath or unsigned.'
+}
+if ($releaseMode -eq 'signpath' -and [string]::IsNullOrWhiteSpace($expectedSignerThumbprint)) {
+  throw 'WINDOWS_EXPECTED_SIGNER_THUMBPRINT is required for SignPath releases.'
+}
+if ($officialSha -cnotmatch '^[0-9a-f]{40}$') {
+  throw 'OFFICIAL_SHA must be a full lowercase 40-character commit SHA.'
+}
+if ($expectedCicdSha -cnotmatch '^[0-9a-f]{40}$') {
+  throw 'EXPECTED_CICD_SHA must be a full lowercase 40-character commit SHA.'
+}
+if (-not (Test-Path -LiteralPath $artifactDir)) {
+  throw "Windows artifact directory was not found: $artifactDir"
 }
 
 $version = (& node scripts/validate-release-version.mjs "$tagName") -join "`n"
@@ -19,7 +35,7 @@ if ($LASTEXITCODE -ne 0) {
   throw 'Release version preflight failed before signing.'
 }
 $version = $version.Trim()
-$selectionJson = (& node scripts/select-windows-release-artifacts.mjs "$signedDir" "$version") -join "`n"
+$selectionJson = (& node scripts/select-windows-release-artifacts.mjs "$artifactDir" "$version") -join "`n"
 if ($LASTEXITCODE -ne 0) {
   throw 'Windows installer selection failed before signing.'
 }
@@ -27,21 +43,40 @@ $selection = $selectionJson | ConvertFrom-Json
 $msi = Get-Item -LiteralPath $selection.msi
 $nsis = Get-Item -LiteralPath $selection.nsis
 
+$normalizedExpectedThumbprint = $expectedSignerThumbprint -replace '\s', ''
+foreach ($file in @($msi, $nsis)) {
+  $authenticode = Get-AuthenticodeSignature -LiteralPath $file.FullName
+  if ($releaseMode -eq 'signpath') {
+    if ($authenticode.Status -ne 'Valid') {
+      throw "Invalid Authenticode signature for $($file.Name): $($authenticode.Status)"
+    }
+    $actualThumbprint = $authenticode.SignerCertificate.Thumbprint -replace '\s', ''
+    if ($actualThumbprint -ine $normalizedExpectedThumbprint) {
+      throw "Unexpected Authenticode signer for $($file.Name)."
+    }
+  } elseif ($authenticode.Status -ne 'NotSigned' -or $authenticode.SignerCertificate) {
+    throw "Unsigned mode refuses an installer with any Authenticode certificate: $($file.Name) ($($authenticode.Status))."
+  }
+}
+
 function New-UpdaterSignature {
   param([Parameter(Mandatory = $true)][System.IO.FileInfo]$File)
 
-  $signature = (& npx tauri signer sign --app-version "$version" "$($File.FullName)") -join "`n"
+  & npx tauri signer sign --app-version "$version" "$($File.FullName)" | Out-Host
   if ($LASTEXITCODE -ne 0) {
     throw "Failed to generate updater signature for $($File.Name)."
   }
-
-  $signature = $signature.Trim()
-  if ([string]::IsNullOrWhiteSpace($signature)) {
-    throw "Updater signature for $($File.Name) is empty."
+  $signaturePath = "$($File.FullName).sig"
+  if (-not (Test-Path -LiteralPath $signaturePath -PathType Leaf)) {
+    throw "Tauri did not create an updater signature for $($File.Name)."
+  }
+  $signature = (Get-Content -LiteralPath $signaturePath -Raw).Trim()
+  try {
+    [void][Convert]::FromBase64String($signature)
+  } catch {
+    throw "Updater signature for $($File.Name) is not valid base64."
   }
 
-  $signaturePath = "$($File.FullName).sig"
-  Set-Content -LiteralPath $signaturePath -Value $signature -NoNewline -Encoding ascii
   return [System.IO.FileInfo]$signaturePath
 }
 
@@ -55,16 +90,36 @@ foreach ($file in @($msi, $nsis)) {
   Add-Content -LiteralPath $windowsChecksumPath -Value "$hash  $($file.Name)" -Encoding ascii
 }
 
-$releaseExists = $true
-gh release view $tagName --repo $releaseRepo *> $null
-if ($LASTEXITCODE -ne 0) {
-  $releaseExists = $false
+$releaseJson = gh api "repos/$releaseRepo/releases/tags/$tagName" | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or -not $releaseJson) {
+  throw "Release $tagName does not exist in $releaseRepo."
 }
-$manifestUrl = "https://github.com/$releaseRepo/releases/download/$tagName/latest.json"
-try {
-  $existingManifest = (Invoke-WebRequest -Uri $manifestUrl -UseBasicParsing).Content | ConvertFrom-Json
-} catch {
-  $existingManifest = $null
+if ($releaseJson.tag_name -ne $tagName -or $releaseJson.draft -or -not $releaseJson.prerelease) {
+  throw "Release $tagName must exist as a non-draft prerelease before Windows assets are published."
+}
+
+$manifestAssets = @($releaseJson.assets | Where-Object { $_.name -eq 'latest.json' })
+if ($manifestAssets.Count -gt 1) {
+  throw 'Release contains ambiguous latest.json assets.'
+}
+$manifestAsset = if ($manifestAssets.Count -eq 1) { $manifestAssets[0] } else { $null }
+if (-not $manifestAsset) {
+  throw "Release $tagName does not contain latest.json. Publish macOS and Linux first."
+}
+
+$latestJsonPath = Join-Path (Get-Location) 'latest.json'
+$headers = @{
+  Authorization = "Bearer $env:GH_TOKEN"
+  Accept = 'application/octet-stream'
+  'X-GitHub-Api-Version' = '2022-11-28'
+}
+Invoke-WebRequest `
+  -Uri "https://api.github.com/repos/$releaseRepo/releases/assets/$($manifestAsset.id)" `
+  -Headers $headers `
+  -OutFile $latestJsonPath
+$existingManifest = Get-Content -LiteralPath $latestJsonPath -Raw | ConvertFrom-Json
+if ($existingManifest.version -ne $version) {
+  throw "latest.json version $($existingManifest.version) does not match $version."
 }
 
 $platforms = [ordered]@{}
@@ -97,19 +152,37 @@ $manifest = [ordered]@{
   platforms = $platforms
 }
 
-$latestJsonPath = Join-Path (Get-Location) 'latest.json'
 $manifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $latestJsonPath -Encoding utf8
 
-node scripts/validate-updater-manifest.mjs "$latestJsonPath" "$version"
+& node scripts/validate-updater-manifest.mjs "$latestJsonPath" "$version"
 if ($LASTEXITCODE -ne 0) {
-  throw 'Updater manifest preflight failed before release mutation.'
+  throw 'Updater manifest preflight failed before release upload.'
 }
 
-if (-not $releaseExists) {
-  gh release create $tagName --repo $releaseRepo --title "OpenTypeless $tagName" --notes 'See the assets below to download and install.' --prerelease
-  if ($LASTEXITCODE -ne 0) {
-    throw "Failed to create release $tagName in $releaseRepo."
-  }
+$provenancePath = Join-Path (Get-Location) 'OpenTypeless-provenance-windows-x86_64.json'
+& node .github/scripts/create-release-provenance.mjs `
+  windows-x86_64 `
+  $provenancePath `
+  $msi.FullName `
+  $msiSig.FullName `
+  $nsis.FullName `
+  $nsisSig.FullName `
+  $windowsChecksumPath
+if ($LASTEXITCODE -ne 0) {
+  throw 'Failed to create Windows release provenance.'
+}
+& npx tauri signer sign $provenancePath | Out-Host
+if ($LASTEXITCODE -ne 0) {
+  throw 'Failed to sign Windows release provenance.'
+}
+$provenanceSignaturePath = "${provenancePath}.sig"
+if (-not (Test-Path -LiteralPath $provenanceSignaturePath -PathType Leaf)) {
+  throw 'Tauri did not create the Windows provenance signature.'
+}
+try {
+  [void][Convert]::FromBase64String((Get-Content -LiteralPath $provenanceSignaturePath -Raw).Trim())
+} catch {
+  throw 'The Windows provenance signature is not valid base64.'
 }
 
 gh release upload $tagName --repo $releaseRepo --clobber `
@@ -118,8 +191,10 @@ gh release upload $tagName --repo $releaseRepo --clobber `
   $nsis.FullName `
   $nsisSig.FullName `
   $windowsChecksumPath `
-  $latestJsonPath
+  $latestJsonPath `
+  $provenancePath `
+  $provenanceSignaturePath
 
 if ($LASTEXITCODE -ne 0) {
-  throw "Failed to upload signed Windows assets for $tagName."
+  throw "Failed to upload verified Windows assets for $tagName."
 }
