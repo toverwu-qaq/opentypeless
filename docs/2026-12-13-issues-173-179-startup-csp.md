@@ -49,9 +49,19 @@ It does not touch the installed app's profile, microphone or credentials.
 
 Local macOS ARM64: all three native cases passed; frontend 238 files / 3,783
 tests passed; build passed; ESLint has zero errors and two pre-existing warnings;
-Prettier and strict all-targets Rust Clippy passed. Full Rust and Windows CI
-results will be recorded after completion. Headless Linux skips the native
-WebView executable but still compiles it; macOS and Windows execute it.
+Prettier and strict all-targets Rust Clippy passed. Full local Rust passed 2,315
+tests with 2 existing ignored tests, plus all three standalone native cases.
+Headless Linux skips the native WebView executable but still compiles it;
+macOS and Windows execute it.
+
+The repair [CI/CD PR #34](https://github.com/toverwu-qaq/opentypeless/pull/34)
+is merged. [CI run 49114774108](https://github.com/toverwu-qaq/opentypeless/actions/runs/49114774108)
+passed Windows x64, macOS Intel, Linux x64 and Linux ARM64 checks, along with
+audits and CodeQL. Windows native logs explicitly confirm all three startup/CSP
+cases: successful first reads, invalid settings rejected before database creation,
+and no native IPC policy violations while an untrusted external connection is
+blocked. The earlier network-status blocker is resolved. These repairs are
+prepared for v1.1.100 publication with unchanged frontend sources.
 
 The native test replaces an old source-string assertion about setup ordering.
 It verifies real reads and policy enforcement rather than the presence of a
