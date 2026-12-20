@@ -134,7 +134,7 @@ jobs:
         if: matrix.platform_group == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev libxdo-dev
+          sudo apt-get install -y cmake libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev xvfb xauth
 
       - name: Verify bundled Opus build tool
         run: cmake --version
@@ -152,8 +152,52 @@ jobs:
       - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
       - run: cargo fmt --check --manifest-path src-tauri/vendor/tauri-runtime-wry/Cargo.toml
       - run: cargo clippy --locked --all-targets --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml -- -D warnings
+      - name: Verify Debian and Fedora 45 packages
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        timeout-minutes: 15
+        run: |
+          sudo apt-get install -y rpm
+          npm run tauri -- build --debug --target ${{ matrix.target }} --no-bundle --ci --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+          # Keep the executable and runtime linkage while avoiding oversized debug RPMs.
+          strip --strip-unneeded src-tauri/target/${{ matrix.target }}/debug/opentypeless
+          ls -lh src-tauri/target/${{ matrix.target }}/debug/opentypeless
+          npm run tauri -- bundle --debug --target ${{ matrix.target }} --bundles deb,rpm --no-sign --ci --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          shopt -s nullglob
+          debs=(src-tauri/target/${{ matrix.target }}/debug/bundle/deb/*.deb)
+          rpms=(src-tauri/target/${{ matrix.target }}/debug/bundle/rpm/*.rpm)
+          test "${#debs[@]}" -eq 1
+          test "${#rpms[@]}" -eq 1
+          dpkg-deb -f "${debs[0]}" Depends | tee "$RUNNER_TEMP/deb-depends.txt"
+          rpm -qpR "${rpms[0]}" | tee "$RUNNER_TEMP/rpm-depends.txt"
+          for dependency in 'libssl.so.3()(64bit)' 'libcrypto.so.3()(64bit)' 'libasound.so.2()(64bit)'; do
+            grep -Fxq "$dependency" "$RUNNER_TEMP/rpm-depends.txt"
+          done
+          if grep -E -q 'libxdo' "$RUNNER_TEMP/deb-depends.txt" "$RUNNER_TEMP/rpm-depends.txt"; then
+            echo 'Unexpected libxdo package dependency'
+            exit 1
+          fi
+          docker run --rm --platform linux/amd64 \
+            -v "$(realpath "${rpms[0]}"):/tmp/opentypeless.rpm:ro" \
+            registry.fedoraproject.org/fedora:45 bash -euc '
+              dnf install -y /tmp/opentypeless.rpm
+              rpm -q --whatprovides "libssl.so.3()(64bit)" "libcrypto.so.3()(64bit)" "libasound.so.2()(64bit)"
+              ldd /usr/bin/opentypeless | tee /tmp/opentypeless-deps.txt
+              if grep -E -q "not found|libxdo\.so" /tmp/opentypeless-deps.txt; then
+                exit 1
+              fi
+            '
       - name: Run Rust tests
         run: cargo test --locked --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml
+      - name: Verify X11 input and Linux runtime dependencies
+        if: matrix.platform_group == 'linux'
+        run: |
+          xvfb-run -a cargo test --locked --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml --test linux_x11_output -- --ignored
+          cargo build --locked --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml --bin opentypeless
+          readelf -d src-tauri/target/${{ matrix.target }}/debug/opentypeless > "$RUNNER_TEMP/opentypeless-dynamic.txt"
+          if grep -q 'libxdo\.so' "$RUNNER_TEMP/opentypeless-dynamic.txt"; then
+            echo 'Unexpected libxdo runtime dependency'
+            exit 1
+          fi
       - name: Verify optimized GLib string iteration
         if: matrix.platform_group == 'linux'
         run: cargo test --locked --release --test glib_variant_iteration --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml
