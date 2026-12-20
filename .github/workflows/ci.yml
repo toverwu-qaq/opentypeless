@@ -164,6 +164,31 @@ jobs:
             echo 'Unexpected libxdo runtime dependency'
             exit 1
           fi
+      - name: Verify Debian and Fedora 45 packages
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          sudo apt-get install -y rpm
+          npm run tauri -- build --debug --target ${{ matrix.target }} --bundles deb,rpm --no-sign --ci --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+          shopt -s nullglob
+          debs=(src-tauri/target/${{ matrix.target }}/debug/bundle/deb/*.deb)
+          rpms=(src-tauri/target/${{ matrix.target }}/debug/bundle/rpm/*.rpm)
+          test "${#debs[@]}" -eq 1
+          test "${#rpms[@]}" -eq 1
+          dpkg-deb -f "${debs[0]}" Depends | tee "$RUNNER_TEMP/deb-depends.txt"
+          rpm -qpR "${rpms[0]}" | tee "$RUNNER_TEMP/rpm-depends.txt"
+          if grep -E -q 'libxdo' "$RUNNER_TEMP/deb-depends.txt" "$RUNNER_TEMP/rpm-depends.txt"; then
+            echo 'Unexpected libxdo package dependency'
+            exit 1
+          fi
+          docker run --rm --platform linux/amd64 \
+            -v "$(realpath "${rpms[0]}"):/tmp/opentypeless.rpm:ro" \
+            registry.fedoraproject.org/fedora:45 bash -euc '
+              dnf install -y /tmp/opentypeless.rpm
+              ldd /usr/bin/opentypeless | tee /tmp/opentypeless-deps.txt
+              if grep -E -q "not found|libxdo\.so" /tmp/opentypeless-deps.txt; then
+                exit 1
+              fi
+            '
       - name: Verify optimized GLib string iteration
         if: matrix.platform_group == 'linux'
         run: cargo test --locked --release --test glib_variant_iteration --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml
