@@ -217,7 +217,7 @@ jobs:
 
   verify-macos:
     needs: snapshot
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - name: Download and verify macOS assets
