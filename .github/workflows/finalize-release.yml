@@ -12,6 +12,15 @@ on:
       expected_cicd_sha:
         description: 'Full CICD main commit SHA used to build the release'
         required: true
+      macos_verification_host:
+        description: 'GitHub-hosted macOS runner for the same signed universal assets'
+        required: true
+        default: macos-latest
+        type: choice
+        options:
+          - macos-latest
+          - macos-15
+          - macos-15-intel
       windows_signing_mode:
         description: 'Expected Windows publisher identity mode'
         required: true
@@ -217,7 +226,7 @@ jobs:
 
   verify-macos:
     needs: snapshot
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_verification_host == 'macos-15-intel' && 'macos-15-intel' || inputs.macos_verification_host == 'macos-15' && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 15
     steps:
       - name: Download and verify macOS assets
