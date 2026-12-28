@@ -100,9 +100,10 @@ jobs:
           - platform: windows-latest
             platform_group: windows
             target: x86_64-pc-windows-msvc
-          - platform: macos-latest
+          # The hosted arm64 pool can time out before a job starts.
+          - platform: macos-26-intel
             platform_group: macos
-            target: aarch64-apple-darwin
+            target: x86_64-apple-darwin
           - platform: ubuntu-latest
             platform_group: linux
             target: x86_64-unknown-linux-gnu
@@ -152,6 +153,11 @@ jobs:
       - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
       - run: cargo fmt --check --manifest-path src-tauri/vendor/tauri-runtime-wry/Cargo.toml
       - run: cargo clippy --locked --all-targets --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml -- -D warnings
+      - name: Check the Apple Silicon target alongside native Intel tests
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo clippy --locked --all-targets --target aarch64-apple-darwin --manifest-path src-tauri/Cargo.toml -- -D warnings
       - name: Verify Debian and Fedora 45 packages
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         timeout-minutes: 15

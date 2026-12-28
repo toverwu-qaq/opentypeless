@@ -21,6 +21,7 @@ on:
           - macos-latest
           - macos-15
           - macos-15-intel
+          - macos-26-intel
       windows_signing_mode:
         description: 'Expected Windows publisher identity mode'
         required: true
@@ -226,7 +227,7 @@ jobs:
 
   verify-macos:
     needs: snapshot
-    runs-on: ${{ inputs.macos_verification_host == 'macos-15-intel' && 'macos-15-intel' || inputs.macos_verification_host == 'macos-15' && 'macos-15' || 'macos-latest' }}
+    runs-on: ${{ inputs.macos_verification_host == 'macos-26-intel' && 'macos-26-intel' || inputs.macos_verification_host == 'macos-15-intel' && 'macos-15-intel' || inputs.macos_verification_host == 'macos-15' && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 15
     steps:
       - name: Download and verify macOS assets

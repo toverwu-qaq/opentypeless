@@ -20,6 +20,15 @@ on:
         options:
           - macos
           - linux
+      macos_build_host:
+        description: 'GitHub-hosted Mac to build the universal app'
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15-intel
+          - macos-26-intel
+          - macos-15
 
 concurrency:
   group: opentypeless-release-${{ inputs.tag }}
@@ -65,10 +74,15 @@ jobs:
         id: release-matrix
         env:
           PLATFORM: ${{ inputs.platform }}
+          MACOS_HOST: ${{ inputs.macos_build_host }}
         run: |
           case "$PLATFORM" in
             macos)
-              matrix='{"include":[{"platform":"macos-latest","platform_group":"macos","rust_targets":"aarch64-apple-darwin,x86_64-apple-darwin","args":"--target universal-apple-darwin","timeout_minutes":60}]}'
+              case "$MACOS_HOST" in
+                macos-latest|macos-15|macos-15-intel|macos-26-intel) ;;
+                *) echo "::error::Unsupported macOS build host"; exit 1 ;;
+              esac
+              matrix='{"include":[{"platform":"'"$MACOS_HOST"'","platform_group":"macos","rust_targets":"aarch64-apple-darwin,x86_64-apple-darwin","args":"--target universal-apple-darwin","timeout_minutes":60}]}'
               ;;
             linux)
               matrix='{"include":[{"platform":"ubuntu-22.04","platform_group":"linux","rust_targets":"x86_64-unknown-linux-gnu","args":"","linux_arch":"x86_64","timeout_minutes":45},{"platform":"ubuntu-22.04-arm","platform_group":"linux","rust_targets":"aarch64-unknown-linux-gnu","args":"--target aarch64-unknown-linux-gnu","linux_arch":"aarch64","timeout_minutes":60}]}'
