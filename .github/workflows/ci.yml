@@ -101,7 +101,7 @@ jobs:
             platform_group: windows
             target: x86_64-pc-windows-msvc
           # The hosted arm64 pool can time out before a job starts.
-          - platform: macos-15-intel
+          - platform: macos-26-intel
             platform_group: macos
             target: x86_64-apple-darwin
           - platform: ubuntu-latest

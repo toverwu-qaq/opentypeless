@@ -27,6 +27,8 @@ on:
         options:
           - macos-latest
           - macos-15-intel
+          - macos-26-intel
+          - macos-15
 
 concurrency:
   group: opentypeless-release-${{ inputs.tag }}
@@ -77,7 +79,7 @@ jobs:
           case "$PLATFORM" in
             macos)
               case "$MACOS_HOST" in
-                macos-latest|macos-15-intel) ;;
+                macos-latest|macos-15|macos-15-intel|macos-26-intel) ;;
                 *) echo "::error::Unsupported macOS build host"; exit 1 ;;
               esac
               matrix='{"include":[{"platform":"'"$MACOS_HOST"'","platform_group":"macos","rust_targets":"aarch64-apple-darwin,x86_64-apple-darwin","args":"--target universal-apple-darwin","timeout_minutes":60}]}'
