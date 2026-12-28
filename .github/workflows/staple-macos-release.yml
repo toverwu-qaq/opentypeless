@@ -15,6 +15,15 @@ on:
       submission_id:
         description: 'Accepted Apple notarization submission ID'
         required: true
+      macos_staple_host:
+        description: 'GitHub-hosted Mac to notarize the verified universal assets'
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15
+          - macos-15-intel
+          - macos-26-intel
 
 concurrency:
   group: opentypeless-release-${{ inputs.tag }}
@@ -98,7 +107,7 @@ jobs:
 
   staple:
     needs: verify-input
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_staple_host == 'macos-26-intel' && 'macos-26-intel' || inputs.macos_staple_host == 'macos-15-intel' && 'macos-15-intel' || inputs.macos_staple_host == 'macos-15' && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
